@@ -642,6 +642,17 @@ export default function App(){
      return
    }
    if(order.status==='Listo'&&order.delivery_type==='delivery'){setRouteOrder(order);return}
+   if(order.status==='Listo'&&order.payment_status==='paid'&&['online','stripe','online_card'].includes(String(order.payment_method||'').toLowerCase())){
+     if(!window.confirm(`¿Confirmas que el pedido ${order.order_number} ya fue entregado?\n\nEste pedido fue pagado con tarjeta en línea. No debes cobrarlo nuevamente. Al confirmar, se imprimirá su ticket de venta.`))return
+     const popup=reserveThermalPrint()
+     const deliveredAt=new Date().toISOString()
+     const {data,error}=await supabase.from('orders').update({status:'Entregado',delivered_at:deliveredAt}).eq('id',order.id).eq('payment_status','paid').eq('status','Listo').select('id').maybeSingle()
+     if(error||!data){popup?.close();window.alert(error?.message||'El pedido ya cambió de estado. Actualiza Cocina.');return}
+     printSaleTicket({...order,status:'Entregado',delivered_at:deliveredAt},popup)
+     setOrders(prev=>prev.filter(o=>o.id!==order.id))
+     setDetailOrder(null)
+     return
+   }
    if(order.status==='Listo'&&order.payment_method==='pickup'&&order.payment_status!=='paid'){
      setPaymentOrder(order)
      return
@@ -837,6 +848,10 @@ function ProductConfiguratorModal({product,bases,guisados,extras,onClose,onAdd,c
  const [base,setBase]=useState(bases[0]||null)
  const [selectedGuisados,setSelectedGuisados]=useState([])
  const [extraQty,setExtraQty]=useState({})
+ const [extrasOpen,setExtrasOpen]=useState(false)
+ const [drinksOpen,setDrinksOpen]=useState(false)
+ const configuredExtras=useMemo(()=>extras.filter(item=>item.category!=='Bebida'),[extras])
+ const configuredDrinks=useMemo(()=>extras.filter(item=>item.category==='Bebida'),[extras])
  const [error,setError]=useState('')
  const max=maxGuisadosFor(product)
  const toggleGuisado=(g)=>setSelectedGuisados(prev=>prev.some(x=>x.slug===g.slug)?prev.filter(x=>x.slug!==g.slug):prev.length<max?[...prev,g]:prev)
@@ -861,13 +876,16 @@ function ProductConfiguratorModal({product,bases,guisados,extras,onClose,onAdd,c
  return <div className="product-config-overlay" onMouseDown={e=>{e.stopPropagation();onClose()}}>
    <section className="product-config-modal" onMouseDown={e=>e.stopPropagation()}>
      <header className="product-config-head">
-       <div className="product-config-product"><img src={product.image||'/logo.jpg'} alt=""/><div><span>PERSONALIZAR</span><h2>{product.name}</h2><p>Configura este producto antes de agregarlo al {contextLabel}.</p></div></div>
+       <div className="product-config-product"><KitchenProductImage src={product.image}/><div><span>PERSONALIZAR</span><h2>{product.name}</h2><p>Configura este producto antes de agregarlo al {contextLabel}.</p></div></div>
        <button onClick={onClose} aria-label="Cerrar"><X size={21}/></button>
      </header>
      <div className="product-config-content">
        <section className="product-config-section"><div className="product-config-section-title"><span>1</span><div><h3>Elige la base</h3><p>Selecciona una opción.</p></div></div><div className="manual-choice-grid compact">{bases.map(b=><button key={b.slug} className={base?.slug===b.slug?'selected':''} onClick={()=>setBase(b)}><b>{b.name}</b>{Number(b.price)>0&&<span>+${money(b.price)}</span>}</button>)}</div></section>
        <section className="product-config-section"><div className="product-config-section-title"><span>2</span><div><h3>Elige los guisados</h3><p>{selectedGuisados.length} de {max} seleccionados</p></div></div><div className="manual-choice-grid">{guisados.map(g=><button key={g.slug} className={selectedGuisados.some(x=>x.slug===g.slug)?'selected':''} onClick={()=>toggleGuisado(g)}><b>{g.name}</b>{Number(g.price)>0&&<span>+${money(g.price)}</span>}</button>)}</div></section>
-       <section className="product-config-section"><div className="product-config-section-title"><span>3</span><div><h3>Extras</h3><p>Opcional. Agrega los que necesites.</p></div></div><div className="manual-extra-grid">{extras.map(item=>{const qty=Number(extraQty[item.slug]||0);return <div key={item.slug}><div><b>{item.name}</b><span>${money(item.price)}</span></div><div className="manual-qty"><button onClick={()=>changeExtra(item,-1)} disabled={!qty}><Minus size={13}/></button><strong>{qty}</strong><button onClick={()=>changeExtra(item,1)}><Plus size={13}/></button></div></div>})}</div></section>
+       {[[configuredExtras,extrasOpen,setExtrasOpen,'Extras','3'],[configuredDrinks,drinksOpen,setDrinksOpen,'Bebidas','4']].map(([items,isOpen,setOpen,title,number])=>items.length>0&&<section key={title} className="product-config-section collapsible-config-section">
+         <button type="button" className="config-fold-trigger" aria-expanded={isOpen} onClick={()=>setOpen(previous=>!previous)}><span className="config-fold-number">{number}</span><span className="config-fold-title"><b>{title}</b><small>{items.reduce((qty,item)=>qty+Number(extraQty[item.slug]||0),0)>0?`${items.reduce((qty,item)=>qty+Number(extraQty[item.slug]||0),0)} seleccionados`:'Opcional · Toca para desplegar'}</small></span><span className={`config-fold-icon ${isOpen?'expanded':''}`}>⌄</span></button>
+         {isOpen&&<div className="manual-extra-grid config-fold-body">{items.map(item=>{const qty=Number(extraQty[item.slug]||0);return <div key={item.slug}><div><b>{item.name}</b><span>${money(item.price)}</span></div><div className="manual-qty"><button onClick={()=>changeExtra(item,-1)} disabled={!qty}><Minus size={13}/></button><strong>{qty}</strong><button onClick={()=>changeExtra(item,1)}><Plus size={13}/></button></div></div>})}</div>}
+       </section>)}
        {error&&<p className="manual-order-error product-config-error">{error}</p>}
      </div>
      <footer className="product-config-footer"><div><span>TOTAL DE {product.name.toUpperCase()}</span><strong>${money(total)}</strong></div><button onClick={add}><Plus size={18}/> Agregar al {contextLabel}</button></footer>
@@ -883,6 +901,7 @@ function TableOrderModal({tableNumber,tab,menu,onClose,onUpdated,onPaid}){
  const extras=useMemo(()=>active.filter(x=>['Bebida','Complemento','Extra'].includes(x.category)),[active])
  const complements=useMemo(()=>active.filter(x=>x.category==='Complemento'),[active])
  const drinks=useMemo(()=>active.filter(x=>x.category==='Bebida'),[active])
+ const standaloneExtras=useMemo(()=>active.filter(x=>x.category==='Extra'),[active])
  const takeaway=useMemo(()=>guisados.filter(x=>x.metadata?.sell_by_volume!==false&&(Number(x.metadata?.half_price)>0||Number(x.metadata?.liter_price)>0)),[guisados])
  const [configProduct,setConfigProduct]=useState(null)
  const [cart,setCart]=useState([])
@@ -927,9 +946,11 @@ function TableOrderModal({tableNumber,tab,menu,onClose,onUpdated,onPaid}){
      <header className="manual-order-head"><div><span>{tab?'CUENTA ABIERTA':'MESA DISPONIBLE'}</span><h2>Mesa {tableNumber}</h2><p>{tab?'Agrega nuevos productos; imprime cocina y agrega a la cuenta por separado.':'La cuenta se abrirá al agregar los primeros productos.'}</p></div><button onClick={onClose} aria-label="Cerrar"><X size={22}/></button></header>
      <div className="manual-order-body table-order-body">
        <div className="manual-order-builder table-menu-builder">
-         <section className="manual-section table-menu-intro"><div className="manual-section-title"><span>1</span><div><h3>Elige un Chi-nito</h3><p>Toca un producto para abrir su ventana de personalización.</p></div></div><div className="manual-product-grid">{products.map(p=><button key={p.slug} onClick={()=>setConfigProduct(p)}><img src={p.image||'/logo.jpg'} alt=""/><b>{p.name}</b><span>${money(p.price)}</span></button>)}</div></section>
-         <section className="manual-section"><div className="manual-section-title"><span>2</span><div><h3>Complementos y bebidas</h3><p>Se agregan directamente a la nueva comanda.</p></div></div><div className="manual-simple-grid">{[...complements,...drinks].map(item=><button key={item.slug} onClick={()=>addSimple(item,item.category==='Bebida'?'drink':'addon')}><img src={item.image||'/logo.jpg'} alt=""/><div><b>{item.name}</b><span>${money(item.price)}</span></div><Plus size={16}/></button>)}</div></section>
-         {takeaway.length>0&&<section className="manual-section"><div className="manual-section-title"><span>3</span><div><h3>Guisados para llevar</h3><p>Agrega medio litro o un litro.</p></div></div><div className="manual-takeaway-grid">{takeaway.map(item=><div key={item.slug}><b>{item.name}</b><div>{Number(item.metadata?.half_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1/2 litro',item.metadata.half_price)}>1/2 L · ${money(item.metadata.half_price)}</button>}{Number(item.metadata?.liter_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1 litro',item.metadata.liter_price)}>1 L · ${money(item.metadata.liter_price)}</button>}</div></div>)}</div></section>}
+         <section className="manual-section table-menu-intro"><div className="manual-section-title"><span>1</span><div><h3>Elige un Chi-nito</h3><p>Toca un producto para abrir su ventana de personalización.</p></div></div><div className="manual-product-grid">{products.map(p=><button key={p.slug} onClick={()=>setConfigProduct(p)}><KitchenProductImage src={p.image}/><b>{p.name}</b><span>${money(p.price)}</span></button>)}</div></section>
+         <QuickMenuSection index="2" title="Complementos" description="Agrégalos directamente a la cuenta." items={complements} onChoose={item=>addSimple(item,'addon')}/>
+         <QuickMenuSection index="3" title="Bebidas" description="Selecciona las bebidas que necesites." items={drinks} onChoose={item=>addSimple(item,'drink')}/>
+         <QuickMenuSection index="4" title="Extras" description="Se pueden pedir solos, sin armar un Chi-nito." items={standaloneExtras} onChoose={item=>addSimple(item,'addon')}/>
+         {takeaway.length>0&&<section className="manual-section"><div className="manual-section-title"><span>5</span><div><h3>Guisados para llevar</h3><p>Agrega medio litro o un litro.</p></div></div><div className="manual-takeaway-grid">{takeaway.map(item=><div key={item.slug}><b>{item.name}</b><div>{Number(item.metadata?.half_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1/2 litro',item.metadata.half_price)}>1/2 L · ${money(item.metadata.half_price)}</button>}{Number(item.metadata?.liter_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1 litro',item.metadata.liter_price)}>1 L · ${money(item.metadata.liter_price)}</button>}</div></div>)}</div></section>}
        </div>
 
        <aside className="table-side-panel">
@@ -1037,6 +1058,26 @@ function KitchenItem({item}){
 
 const maxGuisadosFor=(product)=>Math.max(1,Math.min(10,Number(product?.metadata?.max_guisados||({'chi-nito-1':1,'chi-nito-2':2,'chi-nito-3':3}[product?.slug])||1)))
 const money=(n)=>Number(n||0).toFixed(2)
+// Miniaturas locales livianas para equipos de Cocina con recursos limitados.
+// Si Panel carga una imagen personalizada/remota, se utiliza su URL original.
+const kitchenThumb=(src)=>{
+ const value=String(src||'/logo.jpg')
+ const match=value.match(/^\/img\/product\/([a-z0-9-]+)\.(?:jpg|jpeg|png|webp)$/i)
+ return match?`/img/kitchen-thumb/${match[1]}.webp`:value
+}
+function KitchenProductImage({src,alt='',className=''}){
+ const original=src||'/logo.jpg'
+ const thumb=kitchenThumb(original)
+ return <img className={className} src={thumb} alt={alt} loading="lazy" decoding="async" onError={e=>{if(e.currentTarget.src.endsWith(thumb)&&thumb!==original)e.currentTarget.src=original}}/>
+}
+function QuickMenuSection({index,title,description,items,onChoose}){
+ if(!items.length)return null
+ return <section className="manual-section quick-menu-section">
+   <div className="manual-section-title"><span>{index}</span><div><h3>{title}</h3><p>{description}</p></div></div>
+   <div className="manual-simple-grid">{items.map(item=><button key={item.slug} type="button" onClick={()=>onChoose(item)}><KitchenProductImage src={item.image}/><div><b>{item.name}</b><span>${money(item.price)}</span></div><Plus size={16}/></button>)}</div>
+ </section>
+}
+
 
 function NewOrderModal({menu,onClose,onCreated}){
  const active=useMemo(()=>menu.filter(x=>x.active!==false),[menu])
@@ -1046,6 +1087,7 @@ function NewOrderModal({menu,onClose,onCreated}){
  const extras=useMemo(()=>active.filter(x=>['Bebida','Complemento','Extra'].includes(x.category)),[active])
  const complements=useMemo(()=>active.filter(x=>x.category==='Complemento'),[active])
  const drinks=useMemo(()=>active.filter(x=>x.category==='Bebida'),[active])
+ const standaloneExtras=useMemo(()=>active.filter(x=>x.category==='Extra'),[active])
  const takeaway=useMemo(()=>guisados.filter(x=>x.metadata?.sell_by_volume!==false&&(Number(x.metadata?.half_price)>0||Number(x.metadata?.liter_price)>0)),[guisados])
  const [customerName,setCustomerName]=useState('')
  const [customerPhone,setCustomerPhone]=useState('')
@@ -1083,9 +1125,11 @@ function NewOrderModal({menu,onClose,onCreated}){
      <div className="manual-order-body">
        <div className="manual-order-builder">
          <section className="manual-customer"><label><UserRound size={16}/><span>Nombre del cliente</span><input value={customerName} onChange={e=>setCustomerName(e.target.value)} placeholder="Mostrador"/></label><label><Phone size={16}/><span>Teléfono</span><input value={customerPhone} onChange={e=>setCustomerPhone(e.target.value)} placeholder="Opcional"/></label><label className="wide"><Clock3 size={16}/><span>Pickup</span><select value={pickup} onChange={e=>setPickup(e.target.value)}><option>Lo antes posible · 10–15 min</option><option>En 15 minutos</option><option>En 30 minutos</option><option>En 45 minutos</option></select></label><label className={`rain-fee-toggle wide ${rainDelivery?'active':''}`}><CloudRain size={18}/><span><b>Envío con lluvia +$30</b><small>Marca esta casilla para sumar el cargo al total y mostrarlo en el ticket de venta.</small></span><input type="checkbox" checked={rainDelivery} onChange={e=>setRainDelivery(e.target.checked)}/></label></section>
-         <section className="manual-section"><div className="manual-section-title"><span>1</span><div><h3>Elige un Chi-nito</h3><p>Toca uno para abrir su personalizador.</p></div></div><div className="manual-product-grid">{products.map(p=><button key={p.slug} onClick={()=>setConfigProduct(p)}><img src={p.image||'/logo.jpg'} alt=""/><b>{p.name}</b><span>${money(p.price)}</span></button>)}</div></section>
-         <section className="manual-section"><div className="manual-section-title"><span>2</span><div><h3>Complementos y bebidas</h3><p>Agrégalos directamente al pedido.</p></div></div><div className="manual-simple-grid">{[...complements,...drinks].map(item=><button key={item.slug} onClick={()=>addSimple(item,item.category==='Bebida'?'drink':'addon')}><img src={item.image||'/logo.jpg'} alt=""/><div><b>{item.name}</b><span>${money(item.price)}</span></div><Plus size={16}/></button>)}</div></section>
-         {takeaway.length>0&&<section className="manual-section"><div className="manual-section-title"><span>3</span><div><h3>Guisados para llevar</h3><p>Agrega medio litro o un litro.</p></div></div><div className="manual-takeaway-grid">{takeaway.map(item=><div key={item.slug}><b>{item.name}</b><div>{Number(item.metadata?.half_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1/2 litro',item.metadata.half_price)}>1/2 L · ${money(item.metadata.half_price)}</button>}{Number(item.metadata?.liter_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1 litro',item.metadata.liter_price)}>1 L · ${money(item.metadata.liter_price)}</button>}</div></div>)}</div></section>}
+         <section className="manual-section"><div className="manual-section-title"><span>1</span><div><h3>Elige un Chi-nito</h3><p>Toca uno para abrir su personalizador.</p></div></div><div className="manual-product-grid">{products.map(p=><button key={p.slug} onClick={()=>setConfigProduct(p)}><KitchenProductImage src={p.image}/><b>{p.name}</b><span>${money(p.price)}</span></button>)}</div></section>
+         <QuickMenuSection index="2" title="Complementos" description="Agrégalos directamente al pedido." items={complements} onChoose={item=>addSimple(item,'addon')}/>
+         <QuickMenuSection index="3" title="Bebidas" description="Selecciona las bebidas que necesites." items={drinks} onChoose={item=>addSimple(item,'drink')}/>
+         <QuickMenuSection index="4" title="Extras" description="Se pueden pedir solos, sin armar un Chi-nito." items={standaloneExtras} onChoose={item=>addSimple(item,'addon')}/>
+         {takeaway.length>0&&<section className="manual-section"><div className="manual-section-title"><span>5</span><div><h3>Guisados para llevar</h3><p>Agrega medio litro o un litro.</p></div></div><div className="manual-takeaway-grid">{takeaway.map(item=><div key={item.slug}><b>{item.name}</b><div>{Number(item.metadata?.half_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1/2 litro',item.metadata.half_price)}>1/2 L · ${money(item.metadata.half_price)}</button>}{Number(item.metadata?.liter_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1 litro',item.metadata.liter_price)}>1 L · ${money(item.metadata.liter_price)}</button>}</div></div>)}</div></section>}
        </div>
        <aside className="manual-cart"><div className="manual-cart-head"><div><span>PEDIDO</span><h3>Resumen</h3></div><b>{cart.reduce((s,r)=>s+Number(r.payload.quantity||1),0)}</b></div><div className="manual-cart-items">{cart.length===0?<div className="manual-cart-empty"><ShoppingBag size={30}/><p>Agrega productos para comenzar.</p></div>:cart.map(row=><div className="manual-cart-row" key={row.key}><div><b>{row.label}</b><span>{row.detail}</span><strong>${money(row.unit*Number(row.payload.quantity||1))}</strong></div><div className="manual-cart-qty"><button onClick={()=>changeCartQty(row.key,-1)}><Minus size={13}/></button><b>{row.payload.quantity||1}</b><button onClick={()=>changeCartQty(row.key,1)}><Plus size={13}/></button></div></div>)}</div><div className="manual-cart-total"><span>Total</span><strong>${money(total)}</strong></div>{error&&<p className="manual-order-error">{error}</p>}<button className="manual-submit" disabled={busy||!cart.length} onClick={submit}>{busy?'Creando pedido…':<>Enviar a Preparando <Flame size={17}/></>}</button></aside>
      </div>

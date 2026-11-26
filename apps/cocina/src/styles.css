@@ -249,3 +249,22 @@
 .k-detail-address strong{display:block;color:#171313;font-size:14px;line-height:1.5}
 .k-detail-address p{font-size:12px;margin:7px 0 0;color:#393d40}
 @media(max-width:520px){.k-customer-detail-grid{grid-template-columns:1fr}.compact-ticket-top .k-order-kind{font-size:9px;white-space:normal;text-align:center}}
+
+/* Captura rápida ligera para equipos de mostrador: categorías claras y miniaturas locales. */
+.quick-menu-section{content-visibility:auto;contain-intrinsic-size:auto 210px}
+.quick-menu-section .manual-section-title{margin-bottom:9px}
+.quick-menu-section .manual-simple-grid{gap:7px}
+.quick-menu-section .manual-simple-grid>button{min-height:59px;background:#fff;transition:border-color .12s ease,background-color .12s ease}
+.quick-menu-section .manual-simple-grid>button:hover{background:#fff6f2;border-color:#ef161f}
+.manual-product-grid img,.manual-simple-grid img{color:transparent}
+.manual-product-grid img{aspect-ratio:1.5;object-fit:cover}
+.config-fold-trigger{display:flex;align-items:center;gap:10px;width:100%;background:transparent;border:0;padding:2px 0;color:#171313;text-align:left;cursor:pointer}
+.config-fold-number{width:28px;height:28px;flex:0 0 28px;background:#171313;color:#fff;display:grid;place-items:center;border-radius:9px;font-size:11px;font-weight:900}
+.config-fold-title{flex:1;min-width:0}
+.config-fold-title b{display:block;font-size:14px}
+.config-fold-title small{display:block;font-size:10px;margin-top:3px;color:#81766f}
+.config-fold-icon{width:28px;height:28px;background:#f5ede6;border-radius:8px;display:grid;place-items:center;font-size:22px;line-height:1;transform:rotate(0);transition:transform .15s ease}
+.config-fold-icon.expanded{transform:rotate(180deg)}
+.config-fold-body{margin-top:13px}
+@media(max-width:620px){.quick-menu-section .manual-simple-grid{grid-template-columns:1fr 1fr}.quick-menu-section .manual-simple-grid>button{grid-template-columns:40px minmax(0,1fr) 14px;gap:5px;padding:6px}.quick-menu-section .manual-simple-grid img{width:40px;height:40px}.quick-menu-section .manual-simple-grid svg{width:14px}}
+@media(prefers-reduced-motion:reduce){.config-fold-icon,.quick-menu-section .manual-simple-grid>button{transition:none}}
