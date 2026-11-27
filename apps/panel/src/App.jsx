@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Download, Flame, LayoutDashboard, LogOut, PackageOpen, Printer, Search, Settings, ShoppingBag, ToggleLeft, ToggleRight, UtensilsCrossed, Plus, Pencil, Trash2, X, ImagePlus, Truck } from 'lucide-react'
+import { BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Banknote, Download, Flame, LayoutDashboard, LogOut, PackageOpen, Printer, Search, Settings, ShoppingBag, ToggleLeft, ToggleRight, UtensilsCrossed, Plus, Pencil, Trash2, X, ImagePlus, Truck } from 'lucide-react'
 import { supabase, supabaseConfigured } from './supabase'
 
 const orderSelect='delivery_type,delivery_address,delivery_zone,delivery_fee,requested_payment,courier_id,courier_name,courier_phone,routed_at,id,order_number,customer_name,customer_phone,pickup_label,payment_method,payment_status,settlement_method,total,status,cashback_used,first_order_discount,rain_delivery_fee,tip_amount,cash_received,change_due,card_folio,paid_at,kitchen_acknowledged_at,delivered_at,order_source,created_at,order_items(id,item_type,name,quantity,unit_price,base_name,guisados,extras,variant)'
@@ -229,8 +229,8 @@ export default function App(){
  return <div className="admin-shell">
   <aside><div className="logo-wrap"><img src="/logo.jpg" alt="Chi-nito"/><div><b>CHI-NITO</b><span>Panel</span></div></div><nav>{nav.map(([n,I])=><button key={n} onClick={()=>setSection(n)} className={section===n?'active':''}><I size={19}/>{n}</button>)}</nav><div className="aside-foot"><span>Sucursal</span><b>{settings?.store_name||'Chi-nito Centro'}</b><small>Pickup y domicilio</small><button className="logout-btn" onClick={()=>supabase.auth.signOut()}><LogOut size={15}/> Cerrar sesión</button></div></aside>
   <main><header><div><span className="eyebrow">ADMINISTRACIÓN</span><h1>{section}</h1></div><div className="panel-header-actions">{['Resumen','Pedidos'].includes(section)&&<DateNavigator value={selectedDate} onChange={setSelectedDate}/>}<div className="live"><i/> {loading?'Actualizando…':'Supabase conectado'}</div></div></header>
-   {section==='Resumen'&&<Dashboard orders={visibleOrders} active={active} settings={settings} setSection={setSection} selectedDate={selectedDate}/>} 
-   {section==='Pedidos'&&<Orders orders={visibleOrders} onAdvance={advanceOrder} selectedDate={selectedDate}/>} 
+   {section==='Resumen'&&<Dashboard orders={visibleOrders} active={active} settings={settings} setSection={setSection} selectedDate={selectedDate} session={session}/>} 
+   {section==='Pedidos'&&<Orders orders={visibleOrders} onAdvance={advanceOrder} selectedDate={selectedDate} session={session}/>} 
    {section==='Menú'&&<Menu menu={menu} q={q} setQ={setQ} onToggle={toggleMenu} onSaved={loadData}/>} 
    {section==='Disponibilidad'&&<Availability menu={menu} onToggle={toggleMenu}/>} 
    {section==='Repartidores'&&<DeliveryAdmin/>}
@@ -260,14 +260,90 @@ function DateNavigator({value,onChange}){
  return <div className="date-navigator"><button type="button" onClick={()=>move(-1)} aria-label="Día anterior"><ChevronLeft size={16}/></button><label><CalendarDays size={15}/><input type="date" value={value} max={today} onChange={e=>e.target.value&&onChange(e.target.value)}/></label><button type="button" onClick={()=>move(1)} disabled={value>=today} aria-label="Día siguiente"><ChevronRight size={16}/></button>{value!==today&&<button type="button" className="today" onClick={()=>onChange(today)}>Hoy</button>}</div>
 }
 
-function Dashboard({orders,active,settings,setSection,selectedDate}){
+// Calendario de la sucursal (Querétaro). No usa ventanas móviles de 24 horas.
+const queretaroDate=()=>{
+ const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date())
+ const part=(name)=>parts.find(p=>p.type===name)?.value
+ return `${part('year')}-${part('month')}-${part('day')}`
+}
+const queretaroDayBounds=(value)=>{
+ const start=new Date(`${value}T00:00:00-06:00`)
+ return {start:start.toISOString(),end:new Date(start.getTime()+86400000).toISOString()}
+}
+const stepCalendarDay=(value,days)=>{
+ const [year,month,day]=value.split('-').map(Number)
+ return new Date(Date.UTC(year,month-1,day+days)).toISOString().slice(0,10)
+}
+const withinDay=(timestamp,start,end)=>Boolean(timestamp&&Date.parse(timestamp)>=Date.parse(start)&&Date.parse(timestamp)<Date.parse(end))
+
+function DailyTipsCard({session}){
+ const [day,setDay]=useState(queretaroDate)
+ const [amount,setAmount]=useState(0)
+ const [count,setCount]=useState(0)
+ const [busy,setBusy]=useState(true)
+ const [error,setError]=useState('')
+ const today=queretaroDate()
+ const refresh=useCallback(async()=>{
+   if(!supabase||!session)return
+   const {start,end}=queretaroDayBounds(day)
+   // Buscamos por fecha de cobro, incluyendo pedidos creados en días anteriores.
+   // created_at sirve de respaldo para pedidos históricos sin sello de pago.
+   const selected='id,tip_amount,created_at,paid_at,stripe_paid_at,payment_status,status'
+   const [paid,online,legacy,tables]=await Promise.all([
+     supabase.from('orders').select(selected).gte('paid_at',start).lt('paid_at',end),
+     supabase.from('orders').select(selected).gte('stripe_paid_at',start).lt('stripe_paid_at',end),
+     supabase.from('orders').select(selected).gte('created_at',start).lt('created_at',end),
+     supabase.from('table_tabs').select('id,tip_amount,closed_at').eq('status','closed').gte('closed_at',start).lt('closed_at',end),
+   ])
+   const failure=[paid,online,legacy,tables].find(result=>result.error)
+   if(failure){setError('No se pudieron consultar las propinas.');setBusy(false);return}
+   const deduplicated=new Map()
+   for(const order of [...(paid.data||[]),...(online.data||[]),...(legacy.data||[])])deduplicated.set(order.id,order)
+   let total=0,entries=0
+   for(const order of deduplicated.values()){
+     if(order.payment_status!=='paid'||order.status==='Cancelado')continue
+     const paymentDate=order.paid_at||order.stripe_paid_at||order.created_at
+     if(!withinDay(paymentDate,start,end))continue
+     const tip=Number(order.tip_amount||0)
+     if(Number.isFinite(tip)&&tip>0){total+=tip;entries++}
+   }
+   for(const tab of tables.data||[]){
+     const tip=Number(tab.tip_amount||0)
+     if(Number.isFinite(tip)&&tip>0){total+=tip;entries++}
+   }
+   setAmount(total)
+   setCount(entries)
+   setError('')
+   setBusy(false)
+ },[session,day])
+ useEffect(()=>{
+   setBusy(true)
+   refresh()
+ },[refresh])
+ useEffect(()=>{
+   if(!supabase||!session)return
+   const channel=supabase.channel('panel-daily-tips')
+     .on('postgres_changes',{event:'*',schema:'public',table:'orders'},refresh)
+     .on('postgres_changes',{event:'*',schema:'public',table:'table_tabs'},refresh)
+     .subscribe()
+   return ()=>{supabase.removeChannel(channel)}
+ },[session,refresh])
+ return <div className="stat daily-tips-stat">
+   <i><Banknote size={23}/></i>
+   <div className="daily-tips-heading"><span>Propinas del día</span><div className="daily-tips-nav"><button type="button" aria-label="Ver propinas del día anterior" onClick={()=>setDay(current=>stepCalendarDay(current,-1))}><ChevronLeft size={17}/></button><button type="button" aria-label="Ver propinas del día siguiente" disabled={day>=today} onClick={()=>setDay(current=>stepCalendarDay(current,1))}><ChevronRight size={17}/></button></div></div>
+   <strong aria-live="polite">{busy?'…':error?'—':money(amount)}</strong>
+   <small>{error||`${dateLabel(day)} · ${count} ${count===1?'pedido con propina':'pedidos con propina'}`}</small>
+ </div>
+}
+
+function Dashboard({orders,active,settings,setSection,selectedDate,session}){
  const [selected,setSelected]=useState(null)
  const validOrders=orders.filter(o=>o.status!=='Cancelado'&&(o.payment_method==='pickup'||o.payment_status==='paid'))
  const sales=validOrders.reduce((s,o)=>s+Number(o.total||0),0)
  const avg=validOrders.length?sales/validOrders.length:0
  const pending=validOrders.filter(o=>o.status!=='Entregado').length
  return <>
- <section className="stats"><Stat icon={ShoppingBag} label="Pedidos del día" value={validOrders.length} note={`${pending} activos`}/><Stat icon={BarChart3} label="Venta del día" value={money(sales)} note={`Ticket prom. ${money(avg)}`}/><Stat icon={Clock3} label="Pedidos pendientes" value={pending} note="Pickup"/><Stat icon={PackageOpen} label="Productos activos" value={active} note="Disponibles ahora"/></section>
+ <section className="stats"><Stat icon={ShoppingBag} label="Pedidos del día" value={validOrders.length} note={`${pending} activos`}/><Stat icon={BarChart3} label="Venta del día" value={money(sales)} note={`Ticket prom. ${money(avg)}`}/><Stat icon={Clock3} label="Pedidos pendientes" value={pending} note="Pickup"/><Stat icon={PackageOpen} label="Productos activos" value={active} note="Disponibles ahora"/><DailyTipsCard session={session}/></section>
  <div className="selected-day-caption"><CalendarDays size={15}/><span>{dateLabel(selectedDate)}</span></div><div className="two-col"><section className="card"><div className="card-head"><div><span className="eyebrow">HISTORIAL DEL DÍA</span><h2>Pedidos recientes</h2></div><button onClick={()=>setSection('Pedidos')}>Ver todos</button></div>{orders.slice(0,6).map(o=><OrderRow key={o.id} o={o} onClick={()=>setSelected(o)}/>)}</section>
  <section className="card accent"><span className="eyebrow">OPERACIÓN</span><h2>{settings?.store_open?'Todo listo para recibir pedidos':'Tienda marcada como cerrada'}</h2><p>Cliente, Panel y Kitchen Mode comparten la misma operación en Supabase.</p><div className="mini-status"><CheckCircle2/><div><b>{settings?.store_open?'Tienda abierta':'Tienda cerrada'}</b><span>{settings?.opening_time||'11:00 a.m.'} – {settings?.closing_time||'9:00 p.m.'}</span></div></div><div className="mini-status"><Flame/><div><b>Cocina conectable</b><span>Pedidos sincronizados por Realtime</span></div></div></section></div>
  {selected&&<PanelOrderDetails order={selected} onClose={()=>setSelected(null)}/>}
