@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Banknote, Check, ChefHat, Clock3, CloudRain, CreditCard, Eye, Flame, LogOut, Minus, Phone, Plus, Printer, RotateCcw, ShoppingBag, UtensilsCrossed, UserRound, X } from 'lucide-react'
+import { Banknote, Check, ChefHat, Clock3, CloudRain, CreditCard, Eye, Flame, LogOut, Minus, Phone, Plus, Printer, RotateCcw, ShoppingBag, Truck, UtensilsCrossed, UserRound, X } from 'lucide-react'
 import { supabase, supabaseConfigured } from './supabase'
 
 const orderSelect='delivery_type,delivery_address,delivery_zone,delivery_fee,requested_payment,courier_id,courier_name,courier_phone,routed_at,id,order_number,customer_name,customer_phone,pickup_label,payment_method,payment_status,settlement_method,total,status,cashback_used,first_order_discount,rain_delivery_fee,tip_amount,cash_received,change_due,card_folio,paid_at,kitchen_acknowledged_at,delivered_at,order_source,created_at,order_items(id,item_type,name,quantity,unit_price,base_name,guisados,extras,variant)'
@@ -8,7 +8,7 @@ const tableTabSelect=`id,table_number,status,total,tip_amount,payment_method,cas
 const activeStatuses=['Nuevo','Preparando','Listo','En camino']
 const isAppOrder=order=>order?.order_source!=='staff'
 const orderKind=order=>order?.delivery_type==='delivery'?'delivery':isAppOrder(order)?'pickup':'counter'
-const orderKindLabel=order=>orderKind(order)==='delivery'?'A DOMICILIO':orderKind(order)==='pickup'?'PICKUP · APP':'MOSTRADOR · RÁPIDO'
+const orderKindLabel=order=>orderKind(order)==='delivery'?(order.order_source==='staff'?'DOMICILIO · MOSTRADOR':'A DOMICILIO'):orderKind(order)==='pickup'?'PICKUP · APP':'MOSTRADOR · RÁPIDO'
 const elapsedSeconds=(from,to)=>from?Math.max(0,Math.floor((new Date(to).getTime()-new Date(from).getTime())/1000)):0
 const elapsedLabel=seconds=>{
  const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60),secs=seconds%60
@@ -180,6 +180,7 @@ function printKitchenTicket(order){
     thermalRule('='),
     ...thermalWrap(`PEDIDO: ${order.order_number||''}`),
     ...thermalWrap(order.delivery_type==='delivery'?`DOMICILIO: ${formatDeliveryAddress(order.delivery_address)}`:`PICKUP: ${displayPickupLabel(order.pickup_label)||'Lo antes posible'}`),
+    ...(order.delivery_type==='delivery'?thermalWrap(`ZONA: ${order.delivery_zone||''}`):[]),
     ...thermalWrap(`HORA PEDIDO: ${new Date(order.created_at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})}`),
     thermalRule('='),
     ...kitchenProductLines(order),
@@ -198,6 +199,7 @@ function printSaleTicket(order,popup=null){
     ...thermalWrap(`CLIENTE: ${order.customer_name||'Mostrador'}`)
   ]
   if(order.customer_phone)lines.push(...thermalWrap(`TEL: ${order.customer_phone}`))
+  if(order.delivery_type==='delivery'&&order.order_source==='staff')lines.push(...thermalWrap('ORIGEN: MOSTRADOR'))
   lines.push(
     ...thermalWrap(order.delivery_type==='delivery'?`DOMICILIO: ${formatDeliveryAddress(order.delivery_address)}`:`PICKUP: ${displayPickupLabel(order.pickup_label)||'Lo antes posible'}`),
     ...thermalWrap(`PAGO: ${paymentLabel(order)} - ${paymentStatusLabel(order)}`),
@@ -239,6 +241,7 @@ function printOrderPreBill(order){
     ...thermalWrap(`CLIENTE: ${order.customer_name||'Mostrador'}`)
   ]
   if(order.customer_phone)lines.push(...thermalWrap(`TEL: ${order.customer_phone}`))
+  if(order.delivery_type==='delivery'&&order.order_source==='staff')lines.push(...thermalWrap('ORIGEN: MOSTRADOR'))
   lines.push(
     ...thermalWrap(order.delivery_type==='delivery'?`DOMICILIO: ${formatDeliveryAddress(order.delivery_address)}`:`PICKUP: ${displayPickupLabel(order.pickup_label)||'Lo antes posible'}`),
     thermalRule('='),
@@ -1093,6 +1096,24 @@ function NewOrderModal({menu,onClose,onCreated}){
  const [customerPhone,setCustomerPhone]=useState('')
  const [pickup,setPickup]=useState('Lo antes posible · 10–15 min')
  const [rainDelivery,setRainDelivery]=useState(false)
+ const [sendDelivery,setSendDelivery]=useState(false)
+ const [deliveryZones,setDeliveryZones]=useState([])
+ const [deliveryStreet,setDeliveryStreet]=useState('')
+ const [deliveryNumber,setDeliveryNumber]=useState('')
+ const [deliveryInterior,setDeliveryInterior]=useState('')
+ const [deliveryZoneId,setDeliveryZoneId]=useState('')
+ const [deliveryReferences,setDeliveryReferences]=useState('')
+ useEffect(()=>{
+   let live=true
+   supabase.from('delivery_zones').select('id,name,fee').eq('active',true).order('name').then(({data,error})=>{
+     if(!live)return
+     if(error)setError('No se pudieron cargar las colonias: '+error.message)
+     else setDeliveryZones(data||[])
+   })
+   return ()=>{live=false}
+ },[])
+ const chosenZone=deliveryZones.find(z=>z.id===deliveryZoneId)
+ const deliveryCost=sendDelivery?Number(chosenZone?.fee||0):0
  const [configProduct,setConfigProduct]=useState(null)
  const [cart,setCart]=useState([])
  const [busy,setBusy]=useState(false)
@@ -1108,12 +1129,21 @@ function NewOrderModal({menu,onClose,onCreated}){
    return quantity?[{...row,payload:{...row.payload,quantity}}]:[]
  }))
  const productsTotal=cart.reduce((s,row)=>s+row.unit*Number(row.payload.quantity||1),0)
- const total=productsTotal+(rainDelivery?30:0)
+ const total=productsTotal+deliveryCost+(rainDelivery?30:0)
  const submit=async()=>{
    setError('')
    if(!cart.length){setError('Agrega al menos un producto al pedido.');return}
+   if(sendDelivery&&(!deliveryStreet.trim()||!deliveryNumber.trim()||!chosenZone)){
+     setError('Para envío a domicilio, captura la calle, número exterior y colonia.');return
+   }
    setBusy(true)
-   const {error:rpcError}=await supabase.rpc('create_staff_order',{p_customer_name:customerName,p_customer_phone:customerPhone,p_pickup_label:pickup,p_items:cart.map(row=>row.payload),p_rain_delivery:rainDelivery})
+   const rpcName=sendDelivery?'create_staff_delivery_order':'create_staff_order'
+   const params={p_customer_name:customerName,p_customer_phone:customerPhone,p_pickup_label:pickup,p_items:cart.map(row=>row.payload),p_rain_delivery:rainDelivery}
+   if(sendDelivery){
+     params.p_zone_id=deliveryZoneId
+     params.p_delivery_address={street:deliveryStreet.trim(),exterior_number:deliveryNumber.trim(),interior_number:deliveryInterior.trim(),references:deliveryReferences.trim()}
+   }
+   const {error:rpcError}=await supabase.rpc(rpcName,params)
    setBusy(false)
    if(rpcError){setError(rpcError.message||'No se pudo crear el pedido.');return}
    onCreated()
@@ -1124,14 +1154,28 @@ function NewOrderModal({menu,onClose,onCreated}){
      <header className="manual-order-head"><div><span>NUEVO PEDIDO RÁPIDO</span><h2>Captura desde cocina</h2><p>Selecciona un Chi-nito y personalízalo en una ventana independiente.</p></div><button onClick={onClose} aria-label="Cerrar"><X size={22}/></button></header>
      <div className="manual-order-body">
        <div className="manual-order-builder">
-         <section className="manual-customer"><label><UserRound size={16}/><span>Nombre del cliente</span><input value={customerName} onChange={e=>setCustomerName(e.target.value)} placeholder="Mostrador"/></label><label><Phone size={16}/><span>Teléfono</span><input value={customerPhone} onChange={e=>setCustomerPhone(e.target.value)} placeholder="Opcional"/></label><label className="wide"><Clock3 size={16}/><span>Pickup</span><select value={pickup} onChange={e=>setPickup(e.target.value)}><option>Lo antes posible · 10–15 min</option><option>En 15 minutos</option><option>En 30 minutos</option><option>En 45 minutos</option></select></label><label className={`rain-fee-toggle wide ${rainDelivery?'active':''}`}><CloudRain size={18}/><span><b>Envío con lluvia +$30</b><small>Marca esta casilla para sumar el cargo al total y mostrarlo en el ticket de venta.</small></span><input type="checkbox" checked={rainDelivery} onChange={e=>setRainDelivery(e.target.checked)}/></label></section>
+         <section className="manual-customer">
+           <label><UserRound size={16}/><span>Nombre del cliente</span><input value={customerName} onChange={e=>setCustomerName(e.target.value)} placeholder="Mostrador"/></label>
+           <label><Phone size={16}/><span>Teléfono</span><input value={customerPhone} onChange={e=>setCustomerPhone(e.target.value)} placeholder="Opcional"/></label>
+           <label className="wide"><Clock3 size={16}/><span>{sendDelivery?'Hora de entrega':'Pickup'}</span><select value={pickup} onChange={e=>setPickup(e.target.value)}><option>Lo antes posible · 10–15 min</option><option>En 15 minutos</option><option>En 30 minutos</option><option>En 45 minutos</option></select></label>
+           <label className={`rain-fee-toggle wide ${sendDelivery?'active':''}`}><Truck size={18}/><span><b>Envío a domicilio</b><small>Marca para capturar la dirección y elegir una colonia.</small></span><input type="checkbox" checked={sendDelivery} onChange={e=>setSendDelivery(e.target.checked)}/></label>
+           {sendDelivery&&<div className="quick-delivery-fields">
+             <div className="quick-delivery-heading"><Truck size={17}/><b>Datos de entrega</b></div>
+             <label className="quick-delivery-street"><span>Calle *</span><input value={deliveryStreet} onChange={e=>setDeliveryStreet(e.target.value)} placeholder="Nombre de la calle"/></label>
+             <label><span>Número exterior *</span><input value={deliveryNumber} onChange={e=>setDeliveryNumber(e.target.value)} placeholder="Número exterior"/></label>
+             <label><span>Interior (opcional)</span><input value={deliveryInterior} onChange={e=>setDeliveryInterior(e.target.value)} placeholder="Depto. / local"/></label>
+             <label className="quick-delivery-street"><span>Colonia *</span><select value={deliveryZoneId} onChange={e=>setDeliveryZoneId(e.target.value)}><option value="">Selecciona una colonia</option>{deliveryZones.map(z=><option key={z.id} value={z.id}>{z.name} · ${money(z.fee)}</option>)}</select></label>
+             <label className="quick-delivery-street"><span>Referencias (opcional)</span><textarea rows={2} value={deliveryReferences} onChange={e=>setDeliveryReferences(e.target.value)} placeholder="Color de casa, portón, indicaciones para llegar…"/></label>
+           </div>}
+           <label className={`rain-fee-toggle wide ${rainDelivery?'active':''}`}><CloudRain size={18}/><span><b>Envío con lluvia +$30</b><small>Se cobra por separado del envío normal y aparece en el ticket.</small></span><input type="checkbox" checked={rainDelivery} onChange={e=>setRainDelivery(e.target.checked)}/></label>
+         </section>
          <section className="manual-section"><div className="manual-section-title"><span>1</span><div><h3>Elige un Chi-nito</h3><p>Toca uno para abrir su personalizador.</p></div></div><div className="manual-product-grid">{products.map(p=><button key={p.slug} onClick={()=>setConfigProduct(p)}><KitchenProductImage src={p.image}/><b>{p.name}</b><span>${money(p.price)}</span></button>)}</div></section>
          <QuickMenuSection index="2" title="Complementos" description="Agrégalos directamente al pedido." items={complements} onChoose={item=>addSimple(item,'addon')}/>
          <QuickMenuSection index="3" title="Bebidas" description="Selecciona las bebidas que necesites." items={drinks} onChoose={item=>addSimple(item,'drink')}/>
          <QuickMenuSection index="4" title="Extras" description="Se pueden pedir solos, sin armar un Chi-nito." items={standaloneExtras} onChoose={item=>addSimple(item,'addon')}/>
          {takeaway.length>0&&<section className="manual-section"><div className="manual-section-title"><span>5</span><div><h3>Guisados para llevar</h3><p>Agrega medio litro o un litro.</p></div></div><div className="manual-takeaway-grid">{takeaway.map(item=><div key={item.slug}><b>{item.name}</b><div>{Number(item.metadata?.half_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1/2 litro',item.metadata.half_price)}>1/2 L · ${money(item.metadata.half_price)}</button>}{Number(item.metadata?.liter_price)>0&&<button onClick={()=>addSimple(item,'takeaway','1 litro',item.metadata.liter_price)}>1 L · ${money(item.metadata.liter_price)}</button>}</div></div>)}</div></section>}
        </div>
-       <aside className="manual-cart"><div className="manual-cart-head"><div><span>PEDIDO</span><h3>Resumen</h3></div><b>{cart.reduce((s,r)=>s+Number(r.payload.quantity||1),0)}</b></div><div className="manual-cart-items">{cart.length===0?<div className="manual-cart-empty"><ShoppingBag size={30}/><p>Agrega productos para comenzar.</p></div>:cart.map(row=><div className="manual-cart-row" key={row.key}><div><b>{row.label}</b><span>{row.detail}</span><strong>${money(row.unit*Number(row.payload.quantity||1))}</strong></div><div className="manual-cart-qty"><button onClick={()=>changeCartQty(row.key,-1)}><Minus size={13}/></button><b>{row.payload.quantity||1}</b><button onClick={()=>changeCartQty(row.key,1)}><Plus size={13}/></button></div></div>)}</div><div className="manual-cart-total"><span>Total</span><strong>${money(total)}</strong></div>{error&&<p className="manual-order-error">{error}</p>}<button className="manual-submit" disabled={busy||!cart.length} onClick={submit}>{busy?'Creando pedido…':<>Enviar a Preparando <Flame size={17}/></>}</button></aside>
+       <aside className="manual-cart"><div className="manual-cart-head"><div><span>PEDIDO</span><h3>Resumen</h3></div><b>{cart.reduce((s,r)=>s+Number(r.payload.quantity||1),0)}</b></div><div className="manual-cart-items">{cart.length===0?<div className="manual-cart-empty"><ShoppingBag size={30}/><p>Agrega productos para comenzar.</p></div>:cart.map(row=><div className="manual-cart-row" key={row.key}><div><b>{row.label}</b><span>{row.detail}</span><strong>${money(row.unit*Number(row.payload.quantity||1))}</strong></div><div className="manual-cart-qty"><button onClick={()=>changeCartQty(row.key,-1)}><Minus size={13}/></button><b>{row.payload.quantity||1}</b><button onClick={()=>changeCartQty(row.key,1)}><Plus size={13}/></button></div></div>)}</div><div className="quick-order-fees">{sendDelivery&&<div><span>Envío {chosenZone?.name||'(elige colonia)'}</span><b>+${money(deliveryCost)}</b></div>}{rainDelivery&&<div><span>Envío con lluvia</span><b>+$30.00</b></div>}</div><div className="manual-cart-total"><span>Total</span><strong>${money(total)}</strong></div>{error&&<p className="manual-order-error">{error}</p>}<button className="manual-submit" disabled={busy||!cart.length} onClick={submit}>{busy?'Creando pedido…':<>Enviar a Preparando <Flame size={17}/></>}</button></aside>
      </div>
    </section>
    {configProduct&&<ProductConfiguratorModal product={configProduct} bases={bases} guisados={guisados} extras={extras} onClose={()=>setConfigProduct(null)} onAdd={row=>setCart(prev=>[...prev,row])} contextLabel="pedido"/>}

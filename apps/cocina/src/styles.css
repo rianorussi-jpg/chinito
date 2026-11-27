@@ -268,3 +268,15 @@
 .config-fold-body{margin-top:13px}
 @media(max-width:620px){.quick-menu-section .manual-simple-grid{grid-template-columns:1fr 1fr}.quick-menu-section .manual-simple-grid>button{grid-template-columns:40px minmax(0,1fr) 14px;gap:5px;padding:6px}.quick-menu-section .manual-simple-grid img{width:40px;height:40px}.quick-menu-section .manual-simple-grid svg{width:14px}}
 @media(prefers-reduced-motion:reduce){.config-fold-icon,.quick-menu-section .manual-simple-grid>button{transition:none}}
+
+/* Datos de domicilio dentro de la captura rápida */
+.quick-delivery-fields{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;background:#f7f3ef;border:1px solid #e5d9d0;border-radius:15px;padding:14px}
+.quick-delivery-heading{grid-column:1/-1;display:flex;gap:8px;align-items:center;color:#171313;font-size:13px}
+.manual-customer .quick-delivery-fields label{display:flex;flex-direction:column;gap:5px;margin:0;min-width:0}
+.manual-customer .quick-delivery-fields label span{font-size:10px;font-weight:800;color:#51453e}
+.manual-customer .quick-delivery-fields input,.manual-customer .quick-delivery-fields select,.manual-customer .quick-delivery-fields textarea{width:100%;min-width:0;padding:10px 11px;font:inherit;font-size:12px;color:#171313;border:1px solid #e2d8d0;border-radius:10px;background:#fff;outline:none}
+.quick-delivery-street{grid-column:1/-1}
+.quick-order-fees{display:grid;gap:6px;font-size:11px;color:#312a26}
+.quick-order-fees>div{display:flex;justify-content:space-between;gap:10px}
+.quick-order-fees b{color:#171313}
+@media(max-width:520px){.quick-delivery-fields{grid-template-columns:1fr}.quick-delivery-street,.quick-delivery-heading{grid-column:1}}
