@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Banknote, Download, Flame, LayoutDashboard, LogOut, PackageOpen, Printer, Search, Settings, ShoppingBag, ToggleLeft, ToggleRight, UtensilsCrossed, Plus, Pencil, Trash2, X, ImagePlus, Truck } from 'lucide-react'
 import { supabase, supabaseConfigured } from './supabase'
 
-const orderSelect='delivery_type,delivery_address,delivery_zone,delivery_fee,requested_payment,courier_id,courier_name,courier_phone,routed_at,id,order_number,customer_name,customer_phone,pickup_label,payment_method,payment_status,settlement_method,total,status,cashback_used,first_order_discount,rain_delivery_fee,tip_amount,cash_received,change_due,card_folio,paid_at,kitchen_acknowledged_at,delivered_at,order_source,created_at,order_items(id,item_type,name,quantity,unit_price,base_name,guisados,extras,variant)'
+const orderSelect='delivery_type,delivery_address,delivery_zone,delivery_fee,requested_payment,courier_id,courier_name,courier_phone,routed_at,deleted_at,id,order_number,customer_name,customer_phone,pickup_label,payment_method,payment_status,settlement_method,total,status,cashback_used,first_order_discount,rain_delivery_fee,tip_amount,cash_received,change_due,card_folio,paid_at,kitchen_acknowledged_at,delivered_at,order_source,created_at,order_items(id,item_type,name,quantity,unit_price,base_name,guisados,extras,variant)'
 
-const tableTabSelect='id,table_number,status,total,tip_amount,payment_method,cash_received,change_due,card_folio,opened_at,closed_at,table_tab_items(id,item_type,name,quantity,unit_price,base_name,guisados,extras,variant)'
+const tableTabSelect='id,deleted_at,table_number,status,total,tip_amount,payment_method,cash_received,change_due,card_folio,opened_at,closed_at,table_tab_items(id,item_type,name,quantity,unit_price,base_name,guisados,extras,variant)'
 const tableToOrder=(tab)=>({
- id:`mesa-${tab.id}`,table_number:tab.table_number,is_table_order:true,
+ id:`mesa-${tab.id}`,raw_table_id:tab.id,deleted_at:tab.deleted_at,table_number:tab.table_number,is_table_order:true,
  order_number:`Mesa ${tab.table_number}`,customer_name:`Mesa ${tab.table_number}`,customer_phone:null,
  pickup_label:`Mesa ${tab.table_number}`,payment_method:'pickup',payment_status:'paid',
  settlement_method:tab.payment_method,total:tab.total,tip_amount:tab.tip_amount||0,
@@ -141,8 +141,8 @@ const exportRangeOrders=async(from,to)=>{
  const {start}=dateBounds(from)
  const {end}=dateBounds(to)
  const [ordersResult,tablesResult]=await Promise.all([
-   supabase.from('orders').select(orderSelect).gte('created_at',start.toISOString()).lt('created_at',end.toISOString()).order('created_at',{ascending:true}),
-   supabase.from('table_tabs').select(tableTabSelect).eq('status','closed').gte('closed_at',start.toISOString()).lt('closed_at',end.toISOString()).order('closed_at',{ascending:true})
+   supabase.from('orders').select(orderSelect).is('deleted_at',null).gte('created_at',start.toISOString()).lt('created_at',end.toISOString()).order('created_at',{ascending:true}),
+   supabase.from('table_tabs').select(tableTabSelect).eq('status','closed').is('deleted_at',null).gte('closed_at',start.toISOString()).lt('closed_at',end.toISOString()).order('closed_at',{ascending:true})
   ])
   if(ordersResult.error)throw ordersResult.error
   if(tablesResult.error)throw tablesResult.error
@@ -192,8 +192,8 @@ export default function App(){
    setLoading(true)
    const {start,end}=dateBounds(selectedDate)
    const [ordersRes,tablesRes,menuRes,settingsRes]=await Promise.all([
-     supabase.from('orders').select(orderSelect).gte('created_at',start.toISOString()).lt('created_at',end.toISOString()).order('created_at',{ascending:false}),
-      supabase.from('table_tabs').select(tableTabSelect).eq('status','closed').gte('closed_at',start.toISOString()).lt('closed_at',end.toISOString()).order('closed_at',{ascending:false}),
+     supabase.from('orders').select(orderSelect).is('deleted_at',null).gte('created_at',start.toISOString()).lt('created_at',end.toISOString()).order('created_at',{ascending:false}),
+      supabase.from('table_tabs').select(tableTabSelect).eq('status','closed').is('deleted_at',null).gte('closed_at',start.toISOString()).lt('closed_at',end.toISOString()).order('closed_at',{ascending:false}),
      supabase.from('menu_items').select('*').order('sort_order',{ascending:true}),
      supabase.from('store_settings').select('*').eq('id',1).maybeSingle(),
    ])
@@ -220,7 +220,7 @@ export default function App(){
  },[session,loadData])
 
  const active=useMemo(()=>menu.filter(x=>x.active).length,[menu])
- const visibleOrders=useMemo(()=>[...orders.filter(o=>o.payment_method==='pickup'||o.payment_status==='paid'||o.status==='Cancelado'),...tableHistory].sort((a,b)=>new Date(b.paid_at||b.created_at)-new Date(a.paid_at||a.created_at)),[orders,tableHistory])
+ const visibleOrders=useMemo(()=>[...orders.filter(o=>!o.deleted_at&&(o.payment_method==='pickup'||o.payment_status==='paid'||o.status==='Cancelado')),...tableHistory.filter(o=>!o.deleted_at)].sort((a,b)=>new Date(b.paid_at||b.created_at)-new Date(a.paid_at||a.created_at)),[orders,tableHistory])
  const nav=[['Resumen',LayoutDashboard],['Pedidos',ShoppingBag],['Menú',UtensilsCrossed],['Disponibilidad',Flame],['Repartidores',Truck],['Configuración',Settings]]
 
  if(!supabaseConfigured) return <SetupMissing app="Panel" />
@@ -230,8 +230,8 @@ export default function App(){
  return <div className="admin-shell">
   <aside><div className="logo-wrap"><img src="/logo.jpg" alt="Chi-nito"/><div><b>CHI-NITO</b><span>Panel</span></div></div><nav>{nav.map(([n,I])=><button key={n} onClick={()=>setSection(n)} className={section===n?'active':''}><I size={19}/>{n}</button>)}</nav><div className="aside-foot"><span>Sucursal</span><b>{settings?.store_name||'Chi-nito Centro'}</b><small>Pickup y domicilio</small><button className="logout-btn" onClick={()=>supabase.auth.signOut()}><LogOut size={15}/> Cerrar sesión</button></div></aside>
   <main><header><div><span className="eyebrow">ADMINISTRACIÓN</span><h1>{section}</h1></div><div className="panel-header-actions">{['Resumen','Pedidos'].includes(section)&&<DateNavigator value={selectedDate} onChange={setSelectedDate}/>}<div className="live"><i/> {loading?'Actualizando…':'Supabase conectado'}</div></div></header>
-   {section==='Resumen'&&<Dashboard orders={visibleOrders} active={active} settings={settings} setSection={setSection} selectedDate={selectedDate} session={session}/>} 
-   {section==='Pedidos'&&<Orders orders={visibleOrders} onAdvance={advanceOrder} selectedDate={selectedDate} session={session}/>} 
+   {section==='Resumen'&&<Dashboard orders={visibleOrders} active={active} settings={settings} setSection={setSection} selectedDate={selectedDate} session={session} onOrderDeleted={loadData}/>} 
+   {section==='Pedidos'&&<Orders orders={visibleOrders} onAdvance={advanceOrder} selectedDate={selectedDate} session={session} onOrderDeleted={loadData}/>} 
    {section==='Menú'&&<Menu menu={menu} q={q} setQ={setQ} onToggle={toggleMenu} onSaved={loadData}/>} 
    {section==='Disponibilidad'&&<Availability menu={menu} onToggle={toggleMenu}/>} 
    {section==='Repartidores'&&<DeliveryAdmin/>}
@@ -289,12 +289,12 @@ function DailyTipsCard({session}){
    const {start,end}=queretaroDayBounds(day)
    // Buscamos por fecha de cobro, incluyendo pedidos creados en días anteriores.
    // created_at sirve de respaldo para pedidos históricos sin sello de pago.
-   const selected='id,tip_amount,created_at,paid_at,stripe_paid_at,payment_status,status'
+   const selected='id,deleted_at,tip_amount,created_at,paid_at,stripe_paid_at,payment_status,status'
    const [paid,online,legacy,tables]=await Promise.all([
      supabase.from('orders').select(selected).gte('paid_at',start).lt('paid_at',end),
      supabase.from('orders').select(selected).gte('stripe_paid_at',start).lt('stripe_paid_at',end),
      supabase.from('orders').select(selected).gte('created_at',start).lt('created_at',end),
-     supabase.from('table_tabs').select('id,tip_amount,closed_at').eq('status','closed').gte('closed_at',start).lt('closed_at',end),
+     supabase.from('table_tabs').select('id,tip_amount,closed_at').eq('status','closed').is('deleted_at',null).gte('closed_at',start).lt('closed_at',end),
    ])
    const failure=[paid,online,legacy,tables].find(result=>result.error)
    if(failure){setError('No se pudieron consultar las propinas.');setBusy(false);return}
@@ -302,7 +302,7 @@ function DailyTipsCard({session}){
    for(const order of [...(paid.data||[]),...(online.data||[]),...(legacy.data||[])])deduplicated.set(order.id,order)
    let total=0,entries=0
    for(const order of deduplicated.values()){
-     if(order.payment_status!=='paid'||order.status==='Cancelado')continue
+     if(order.deleted_at||order.payment_status!=='paid'||order.status==='Cancelado')continue
      const paymentDate=order.paid_at||order.stripe_paid_at||order.created_at
      if(!withinDay(paymentDate,start,end))continue
      const tip=Number(order.tip_amount||0)
@@ -337,7 +337,7 @@ function DailyTipsCard({session}){
  </div>
 }
 
-function Dashboard({orders,active,settings,setSection,selectedDate,session}){
+function Dashboard({orders,active,settings,setSection,selectedDate,session,onOrderDeleted}){
  const [selected,setSelected]=useState(null)
  const validOrders=orders.filter(o=>o.status!=='Cancelado'&&(o.payment_method==='pickup'||o.payment_status==='paid'))
  const sales=validOrders.reduce((s,o)=>s+Number(o.total||0),0)
@@ -347,13 +347,13 @@ function Dashboard({orders,active,settings,setSection,selectedDate,session}){
  <section className="stats"><Stat icon={ShoppingBag} label="Pedidos del día" value={validOrders.length} note={`${pending} activos`}/><Stat icon={BarChart3} label="Venta del día" value={money(sales)} note={`Ticket prom. ${money(avg)}`}/><Stat icon={Clock3} label="Pedidos pendientes" value={pending} note="Pickup"/><Stat icon={PackageOpen} label="Productos activos" value={active} note="Disponibles ahora"/><DailyTipsCard session={session}/></section>
  <div className="selected-day-caption"><CalendarDays size={15}/><span>{dateLabel(selectedDate)}</span></div><div className="two-col"><section className="card"><div className="card-head"><div><span className="eyebrow">HISTORIAL DEL DÍA</span><h2>Pedidos recientes</h2></div><button onClick={()=>setSection('Pedidos')}>Ver todos</button></div>{orders.slice(0,6).map(o=><OrderRow key={o.id} o={o} onClick={()=>setSelected(o)}/>)}</section>
  <section className="card accent"><span className="eyebrow">OPERACIÓN</span><h2>{settings?.store_open?'Todo listo para recibir pedidos':'Tienda marcada como cerrada'}</h2><p>Cliente, Panel y Kitchen Mode comparten la misma operación en Supabase.</p><div className="mini-status"><CheckCircle2/><div><b>{settings?.store_open?'Tienda abierta':'Tienda cerrada'}</b><span>{settings?.opening_time||'11:00 a.m.'} – {settings?.closing_time||'9:00 p.m.'}</span></div></div><div className="mini-status"><Flame/><div><b>Cocina conectable</b><span>Pedidos sincronizados por Realtime</span></div></div></section></div>
- {selected&&<PanelOrderDetails order={selected} onClose={()=>setSelected(null)}/>}
+ {selected&&<PanelOrderDetails order={selected} onClose={()=>setSelected(null)} onDeleted={async()=>{setSelected(null);await onOrderDeleted?.()}}/>}
  </>
 }
 function Stat({icon:I,label,value,note}){return <div className="stat"><i><I/></i><span>{label}</span><strong>{value}</strong><small>{note}</small></div>}
 function OrderRow({o,onClick}){return <div className={`order-row ${onClick?'clickable':''}`} onClick={onClick}><div><b>{o.order_number}</b><span>{orderPlace(o)}</span></div><p>{itemSummary(o)}</p><span>{o.delivery_type==='delivery'?`${deliveryOrigin(o)} · ${o.delivery_zone}`:o.is_table_order?`Mesa ${o.table_number}`:pickupShort(o.pickup_label)}</span><strong>{money(orderPaidTotal(o))}</strong><em className={`status ${o.status.toLowerCase()}`}>{o.status}</em></div>}
 
-function Orders({orders,onAdvance,selectedDate}){
+function Orders({orders,onAdvance,selectedDate,onOrderDeleted}){
  const [selected,setSelected]=useState(null)
  const initialRange=useMemo(()=>monthRangeFor(selectedDate),[selectedDate])
  const [rangeFrom,setRangeFrom]=useState(initialRange.from)
@@ -468,11 +468,33 @@ function Orders({orders,onAdvance,selectedDate}){
    {exportError&&<p className="export-error">{exportError}</p>}
    <div className="table-head"><span>Pedido</span><span>Contenido</span><span>Hora</span><span>Total</span><span>Estado</span></div>{orders.map(o=><div className="order-row clickable" key={o.id} onClick={()=>setSelected(o)}><div><b>{o.order_number}</b><span>{o.customer_name}</span></div><p>{itemSummary(o)}</p><span>{pickupShort(o.pickup_label)}</span><strong>{money(o.total)}</strong><em className={`status ${o.status.toLowerCase()}`}>{o.status}</em></div>)}{!orders.length&&<p className="hint">No hay pedidos registrados en este día.</p>}<p className="hint">Haz clic en un pedido para ver todos sus detalles.</p>
   </section>
-  {selected&&<PanelOrderDetails order={selected} onClose={()=>setSelected(null)} onAdvance={async()=>{await onAdvance(selected);setSelected(null)}}/>}
+  {selected&&<PanelOrderDetails order={selected} onClose={()=>setSelected(null)} onAdvance={async()=>{await onAdvance(selected);setSelected(null)}} onDeleted={async()=>{setSelected(null);await onOrderDeleted?.()}}/>}
  </>
 }
 
-function PanelOrderDetails({order,onClose,onAdvance}){
+function PanelOrderDetails({order,onClose,onAdvance,onDeleted}){
+ const [deleteDialog,setDeleteDialog]=useState(false)
+ const [deleteCode,setDeleteCode]=useState('')
+ const [deleteBusy,setDeleteBusy]=useState(false)
+ const [deleteError,setDeleteError]=useState('')
+ const softDelete=async(event)=>{
+  event.preventDefault()
+  if(deleteBusy)return
+  setDeleteBusy(true)
+  setDeleteError('')
+  try{
+   const {data,error}=await supabase.rpc('panel_soft_delete_order',{
+    p_order_id:order.is_table_order?order.raw_table_id:order.id,
+    p_is_table:!!order.is_table_order,
+    p_code:deleteCode.trim()
+   })
+   if(error)throw error
+   if(!data)throw new Error('No se pudo ocultar el pedido.')
+   setDeleteDialog(false)
+   await onDeleted?.()
+  }catch(error){setDeleteError(error?.message||'No se pudo eliminar el pedido.')}
+  finally{setDeleteBusy(false)}
+ }
  const subtotal=orderSubtotal(order)
  const canAdvance=Boolean(onAdvance)&&!['Entregado','Cancelado','En camino'].includes(order.status)&&!(order.delivery_type==='delivery'&&order.status==='Listo')
  return <div className="panel-order-detail-overlay" onMouseDown={onClose}>
@@ -484,8 +506,17 @@ function PanelOrderDetails({order,onClose,onAdvance}){
     <section><h3>Productos</h3><div className="panel-detail-items">{(order.order_items||[]).map((item,index)=><div className="panel-detail-item" key={item.id||index}><div><b>{item.quantity>1?`${item.quantity} × `:''}{item.name}</b>{item.base_name&&<span>Base: {item.base_name}</span>}{Array.isArray(item.guisados)&&item.guisados.length>0&&<span>Guisados: {item.guisados.join(' · ')}</span>}{item.variant&&<span>{item.variant}</span>}{Array.isArray(item.extras)&&item.extras.length>0&&<span>Extras: {item.extras.map(e=>`${Number(e.quantity||1)>1?`${e.quantity}× `:''}${e.name}`).join(', ')}</span>}</div><strong>{money(Number(item.unit_price||0)*Number(item.quantity||1))}</strong></div>)}</div></section>
     <section className="panel-order-totals"><h3>Desglose</h3><div><span>Subtotal</span><b>{money(subtotal)}</b></div>{Number(order.rain_delivery_fee||0)>0&&<div><span>Envío con lluvia</span><b>+{money(order.rain_delivery_fee)}</b></div>}{Number(order.first_order_discount||0)>0&&<div className="discount"><span>Regalo primer pedido</span><b>−{money(order.first_order_discount)}</b></div>}{Number(order.cashback_used||0)>0&&<div className="discount"><span>Cashback</span><b>−{money(order.cashback_used)}</b></div>}{order.delivery_type==='delivery'&&<div><span>Envío {order.delivery_zone}</span><b>+{money(order.delivery_fee)}</b></div>}<div className="total"><span>Total consumo</span><b>{money(order.total)}</b></div>{Number(order.tip_amount||0)>0&&<div><span>Propina</span><b>+{money(order.tip_amount)}</b></div>}<div className="total"><span>Total pagado</span><b>{money(orderPaidTotal(order))}</b></div></section>
    </div>
-   <footer><button onClick={onClose}>Cerrar</button>{(order.payment_status==='paid'||order.status==='Entregado')&&<button className="ticket-reprint-button" onClick={()=>printSaleTicket(order)}><Printer size={16}/> Reimprimir ticket de venta</button>}{canAdvance&&<button className="primary" onClick={onAdvance}>{order.status==='Listo'&&order.payment_method==='pickup'&&order.payment_status!=='paid'?'Cobrar desde Cocina':order.status==='Listo'?'Marcar entregado':'Marcar listo'}</button>}</footer>
+   <footer><button onClick={onClose}>Cerrar</button>{(order.payment_status==='paid'||order.status==='Entregado')&&<button className="ticket-reprint-button" onClick={()=>printSaleTicket(order)}><Printer size={16}/> Reimprimir ticket de venta</button>}{<button type="button" className="order-soft-delete-button" onClick={()=>{setDeleteCode('');setDeleteError('');setDeleteDialog(true)}}><Trash2 size={16}/> Eliminar pedido</button>}{canAdvance&&<button className="primary" onClick={onAdvance}>{order.status==='Listo'&&order.payment_method==='pickup'&&order.payment_status!=='paid'?'Cobrar desde Cocina':order.status==='Listo'?'Marcar entregado':'Marcar listo'}</button>}</footer>
   </section>
+  {deleteDialog&&<div className="panel-delete-overlay" onMouseDown={e=>e.stopPropagation()}>
+   <form className="panel-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-order-title" onSubmit={softDelete}>
+    <div className="panel-delete-head"><Trash2 size={21}/><h3 id="delete-order-title">Eliminar pedido {order.order_number}</h3></div>
+    <p>Este pedido desaparecerá del Panel, estadísticas y reportes. El registro permanecerá en Supabase para poder restaurarlo si fue un error.</p>
+    <label>Código de autorización<input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={deleteCode} onChange={e=>setDeleteCode(e.target.value)} placeholder="Código de 6 dígitos" required autoFocus/></label>
+    {deleteError&&<p className="panel-delete-error" role="alert">{deleteError}</p>}
+    <div className="panel-delete-actions"><button type="button" disabled={deleteBusy} onClick={()=>setDeleteDialog(false)}>Cancelar</button><button type="submit" disabled={deleteBusy||deleteCode.length!==6}>{deleteBusy?'Eliminando…':'Confirmar eliminación'}</button></div>
+   </form>
+  </div>}
  </div>
 }
 
@@ -652,7 +683,7 @@ function SetupMissing({app}){return <div className="auth-screen"><div className=
 
 function DeliveryAdmin(){
  const [zones,setZones]=useState([]),[couriers,setCouriers]=useState([]),[zoneName,setZoneName]=useState(''),[zoneFee,setZoneFee]=useState(''),[courierName,setCourierName]=useState(''),[courierPhone,setCourierPhone]=useState(''),[orders,setOrders]=useState([]),[date,setDate]=useState(()=>new Date().toLocaleDateString('en-CA')),[error,setError]=useState('')
- const refresh=async()=>{const [z,c,o]=await Promise.all([supabase.from('delivery_zones').select('*').order('name'),supabase.from('delivery_couriers').select('*').order('name'),supabase.from('orders').select('id,order_number,delivery_zone,delivery_fee,courier_id,courier_name,routed_at,delivered_at,status').eq('delivery_type','delivery').not('courier_id','is',null)]);if(z.data)setZones(z.data);if(c.data)setCouriers(c.data);if(o.data)setOrders(o.data)}
+ const refresh=async()=>{const [z,c,o]=await Promise.all([supabase.from('delivery_zones').select('*').order('name'),supabase.from('delivery_couriers').select('*').order('name'),supabase.from('orders').select('id,order_number,delivery_zone,delivery_fee,courier_id,courier_name,routed_at,delivered_at,status').eq('delivery_type','delivery').is('deleted_at',null).not('courier_id','is',null)]);if(z.data)setZones(z.data);if(c.data)setCouriers(c.data);if(o.data)setOrders(o.data)}
  useEffect(()=>{refresh()},[])
  const saveZone=async(z)=>{const {error:e}=await supabase.from('delivery_zones').update({fee:Number(z.fee),active:z.active}).eq('id',z.id);if(e)setError(e.message);else refresh()}
  const addZone=async()=>{if(!zoneName.trim()||Number(zoneFee)<0)return;const {error:e}=await supabase.from('delivery_zones').insert({name:zoneName.trim(),fee:Number(zoneFee)});if(e)setError(e.message);else{setZoneName('');setZoneFee('');refresh()}}

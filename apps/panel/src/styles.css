@@ -100,3 +100,21 @@
 .daily-tips-stat>strong{font-size:23px;white-space:nowrap}
 .daily-tips-stat>small{line-height:1.4;overflow-wrap:anywhere}
 @media(max-width:720px){.daily-tips-stat{grid-column:1/-1}}
+
+/* Eliminación reversible de pedidos */
+.panel-order-detail-modal>footer .order-soft-delete-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:#fff1f1!important;color:#b41922!important;border:1px solid #efc5c8!important}
+.panel-order-detail-modal>footer .order-soft-delete-button:hover{background:#ffe2e4!important}
+.panel-delete-overlay{position:fixed;inset:0;z-index:300;background:rgba(20,14,14,.68);display:grid;place-items:center;padding:16px}
+.panel-delete-dialog{width:min(440px,100%);background:#fff;border-radius:21px;padding:24px;box-shadow:0 24px 70px rgba(0,0,0,.28);color:#181414}
+.panel-delete-head{display:flex;align-items:center;gap:10px;color:#b41922}.panel-delete-head h3{margin:0;font-size:19px}
+.panel-delete-dialog>p{font-size:13px;line-height:1.55;color:#625b57;margin:14px 0}
+.panel-delete-dialog label{display:grid;gap:7px;font-size:12px;font-weight:800}
+.panel-delete-dialog input{width:100%;border:1px solid #d7cdc7;border-radius:11px;padding:13px;font-size:16px;outline:none}
+.panel-delete-dialog input:focus{border-color:#e32631;box-shadow:0 0 0 3px #fce9eb}
+.panel-delete-error{color:#ad1b24!important;background:#fff0f1;padding:10px;border-radius:10px}
+.panel-delete-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+.panel-delete-actions button{border:0;border-radius:11px;padding:12px 15px;font-weight:800;cursor:pointer}
+.panel-delete-actions button:first-child{background:#eee9e4;color:#272121}
+.panel-delete-actions button:last-child{background:#c71925;color:#fff}
+.panel-delete-actions button:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:620px){.panel-delete-dialog{padding:20px}.panel-delete-actions button{flex:1}}
