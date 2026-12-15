@@ -123,3 +123,9 @@
 .daily-stripe-stat>i{background:#edf2ff;color:#385bba}
 .daily-stripe-stat .daily-tips-heading>span{line-height:1.3}
 @media(max-width:720px){.daily-stripe-stat{grid-column:1/-1}}
+
+/* Resúmenes diarios de efectivo y terminal; cada uno con fecha independiente. */
+.daily-settlement-stat>i{background:#eaf7ef;color:#198453}
+.daily-terminal-stat>i{background:#eef0fc;color:#5754a7}
+.daily-settlement-stat .daily-tips-heading>span{line-height:1.3}
+@media(max-width:720px){.daily-settlement-stat{grid-column:1/-1}}
