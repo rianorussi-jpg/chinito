@@ -118,3 +118,8 @@
 .panel-delete-actions button:last-child{background:#c71925;color:#fff}
 .panel-delete-actions button:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:620px){.panel-delete-dialog{padding:20px}.panel-delete-actions button{flex:1}}
+
+/* Total de pagos Stripe por día calendario; navegación propia como propinas. */
+.daily-stripe-stat>i{background:#edf2ff;color:#385bba}
+.daily-stripe-stat .daily-tips-heading>span{line-height:1.3}
+@media(max-width:720px){.daily-stripe-stat{grid-column:1/-1}}

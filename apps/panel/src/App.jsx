@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Banknote, Download, Flame, LayoutDashboard, LogOut, PackageOpen, Printer, Search, Settings, ShoppingBag, ToggleLeft, ToggleRight, UtensilsCrossed, Plus, Pencil, Trash2, X, ImagePlus, Truck } from 'lucide-react'
+import { BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Banknote, CreditCard, Download, Flame, LayoutDashboard, LogOut, PackageOpen, Printer, Search, Settings, ShoppingBag, ToggleLeft, ToggleRight, UtensilsCrossed, Plus, Pencil, Trash2, X, ImagePlus, Truck } from 'lucide-react'
 import { supabase, supabaseConfigured } from './supabase'
 
 const orderSelect='delivery_type,delivery_address,delivery_zone,delivery_fee,requested_payment,courier_id,courier_name,courier_phone,routed_at,deleted_at,id,order_number,customer_name,customer_phone,pickup_label,payment_method,payment_status,settlement_method,total,status,cashback_used,first_order_discount,rain_delivery_fee,tip_amount,cash_received,change_due,card_folio,paid_at,kitchen_acknowledged_at,delivered_at,order_source,created_at,order_items(id,item_type,name,quantity,unit_price,base_name,guisados,extras,variant)'
@@ -337,6 +337,64 @@ function DailyTipsCard({session}){
  </div>
 }
 
+// Pagos por Stripe del día calendario de Querétaro (no últimas 24 horas).
+// Se utiliza el sello de Stripe; paid_at cubre registros antiguos sin stripe_paid_at.
+function DailyStripeCard({session}){
+  const [day,setDay]=useState(queretaroDate)
+  const [amount,setAmount]=useState(0)
+  const [count,setCount]=useState(0)
+  const [busy,setBusy]=useState(true)
+  const [error,setError]=useState('')
+  const today=queretaroDate()
+  const refresh=useCallback(async()=>{
+    if(!supabase||!session)return
+    const {start,end}=queretaroDayBounds(day)
+    const fields='id,deleted_at,created_at,paid_at,stripe_paid_at,payment_method,settlement_method,payment_status,status,total,tip_amount,delivery_fee'
+    const [stripeResult,legacyResult]=await Promise.all([
+      supabase.from('orders').select(fields).eq('payment_status','paid').is('deleted_at',null).gte('stripe_paid_at',start).lt('stripe_paid_at',end),
+      supabase.from('orders').select(fields).eq('payment_status','paid').is('deleted_at',null).is('stripe_paid_at',null).gte('paid_at',start).lt('paid_at',end),
+    ])
+    if(stripeResult.error||legacyResult.error){
+      console.error('Error consultando pagos de Stripe:',stripeResult.error||legacyResult.error)
+      setError('No se pudieron consultar los pagos en línea.')
+      setBusy(false)
+      return
+    }
+    const unique=new Map()
+    for(const order of [...(stripeResult.data||[]),...(legacyResult.data||[])])unique.set(order.id,order)
+    let total=0,entries=0
+    for(const order of unique.values()){
+      if(order.deleted_at||order.status==='Cancelado'||order.payment_status!=='paid')continue
+      const isOnline=['online','stripe','online_card'].includes(String(order.payment_method||'').toLowerCase())||String(order.settlement_method||'').toLowerCase()==='online'
+      if(!isOnline)continue
+      const chargedAt=order.stripe_paid_at||order.paid_at
+      if(!withinDay(chargedAt,start,end))continue
+      const charged=orderPaidTotal(order)
+      if(!Number.isFinite(charged)||charged<0)continue
+      total+=charged
+      entries++
+    }
+    setAmount(total)
+    setCount(entries)
+    setError('')
+    setBusy(false)
+  },[session,day])
+  useEffect(()=>{setBusy(true);refresh()},[refresh])
+  useEffect(()=>{
+    if(!supabase||!session)return
+    const channel=supabase.channel('panel-daily-stripe')
+      .on('postgres_changes',{event:'*',schema:'public',table:'orders'},refresh)
+      .subscribe()
+    return ()=>{supabase.removeChannel(channel)}
+  },[session,refresh])
+  return <div className="stat daily-tips-stat daily-stripe-stat">
+    <i><CreditCard size={23}/></i>
+    <div className="daily-tips-heading"><span>Pagos en Stripe del día</span><div className="daily-tips-nav"><button type="button" aria-label="Ver pagos de Stripe del día anterior" onClick={()=>setDay(current=>stepCalendarDay(current,-1))}><ChevronLeft size={17}/></button><button type="button" aria-label="Ver pagos de Stripe del día siguiente" disabled={day>=today} onClick={()=>setDay(current=>stepCalendarDay(current,1))}><ChevronRight size={17}/></button></div></div>
+    <strong aria-live="polite">{busy?'…':error?'—':money(amount)}</strong>
+    <small>{error||`${dateLabel(day)} · ${count} ${count===1?'pago en línea':'pagos en línea'} · incluye propinas y envíos`}</small>
+  </div>
+}
+
 function Dashboard({orders,active,settings,setSection,selectedDate,session,onOrderDeleted}){
  const [selected,setSelected]=useState(null)
  const validOrders=orders.filter(o=>o.status!=='Cancelado'&&(o.payment_method==='pickup'||o.payment_status==='paid'))
@@ -344,7 +402,7 @@ function Dashboard({orders,active,settings,setSection,selectedDate,session,onOrd
  const avg=validOrders.length?sales/validOrders.length:0
  const pending=validOrders.filter(o=>o.status!=='Entregado').length
  return <>
- <section className="stats"><Stat icon={ShoppingBag} label="Pedidos del día" value={validOrders.length} note={`${pending} activos`}/><Stat icon={BarChart3} label="Venta del día" value={money(sales)} note={`Ticket prom. ${money(avg)}`}/><Stat icon={Clock3} label="Pedidos pendientes" value={pending} note="Pickup"/><Stat icon={PackageOpen} label="Productos activos" value={active} note="Disponibles ahora"/><DailyTipsCard session={session}/></section>
+ <section className="stats"><Stat icon={ShoppingBag} label="Pedidos del día" value={validOrders.length} note={`${pending} activos`}/><Stat icon={BarChart3} label="Venta del día" value={money(sales)} note={`Ticket prom. ${money(avg)}`}/><Stat icon={Clock3} label="Pedidos pendientes" value={pending} note="Pickup"/><Stat icon={PackageOpen} label="Productos activos" value={active} note="Disponibles ahora"/><DailyTipsCard session={session}/><DailyStripeCard session={session}/></section>
  <div className="selected-day-caption"><CalendarDays size={15}/><span>{dateLabel(selectedDate)}</span></div><div className="two-col"><section className="card"><div className="card-head"><div><span className="eyebrow">HISTORIAL DEL DÍA</span><h2>Pedidos recientes</h2></div><button onClick={()=>setSection('Pedidos')}>Ver todos</button></div>{orders.slice(0,6).map(o=><OrderRow key={o.id} o={o} onClick={()=>setSelected(o)}/>)}</section>
  <section className="card accent"><span className="eyebrow">OPERACIÓN</span><h2>{settings?.store_open?'Todo listo para recibir pedidos':'Tienda marcada como cerrada'}</h2><p>Cliente, Panel y Kitchen Mode comparten la misma operación en Supabase.</p><div className="mini-status"><CheckCircle2/><div><b>{settings?.store_open?'Tienda abierta':'Tienda cerrada'}</b><span>{settings?.opening_time||'11:00 a.m.'} – {settings?.closing_time||'9:00 p.m.'}</span></div></div><div className="mini-status"><Flame/><div><b>Cocina conectable</b><span>Pedidos sincronizados por Realtime</span></div></div></section></div>
  {selected&&<PanelOrderDetails order={selected} onClose={()=>setSelected(null)} onDeleted={async()=>{setSelected(null);await onOrderDeleted?.()}}/>}
